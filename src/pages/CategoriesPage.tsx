@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api";
 import { Link } from "react-router-dom";
 import CategoryIcon from "@/components/CategoryIcon";
 import Header from "@/components/Header";
@@ -10,13 +10,7 @@ import { ArrowRight } from "lucide-react";
 const CategoriesPage = () => {
   const { data: categories } = useQuery({
     queryKey: ["categories"],
-    queryFn: async () => {
-      const { data } = await supabase
-        .from("categories")
-        .select("id, name, slug, icon, description, sort_order")
-        .order("sort_order");
-      return (data ?? []) as any[];
-    },
+    queryFn: () => api<any[]>("/categories"),
   });
 
   return (

@@ -22,13 +22,26 @@ const POST = {
   updated_at: "2026-08-01T00:00:00Z",
 };
 
-function stubSupabase({ posts = [POST], categories = [CATEGORY] } = {}) {
+type StubPost = typeof POST;
+
+/** Answers like the data API in worker/src/index.js. */
+function stubApi({ posts = [POST], related = [] }: { posts?: StubPost[]; related?: StubPost[] } = {}) {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      const body = url.includes("/categories") ? categories : posts;
-      return new Response(JSON.stringify(body), { status: 200 });
+      const { pathname, searchParams } = new URL(String(input));
+      const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+
+      if (pathname === "/categories") return reply([CATEGORY]);
+      if (pathname === `/categories/${CATEGORY.slug}`) return reply(CATEGORY);
+      if (pathname === "/posts") {
+        const offset = Number(searchParams.get("offset"));
+        const limit = Number(searchParams.get("limit"));
+        return reply({ posts: posts.slice(offset, offset + limit), total: posts.length });
+      }
+      if (pathname.endsWith("/related")) return reply({ newer: related, older: [] });
+      const post = posts.find((p) => pathname === `/posts/${p.slug}`);
+      return post ? reply({ ...post, categories: CATEGORY }) : reply({ error: "Not found." }, 404);
     })
   );
 }
@@ -68,7 +81,7 @@ afterEach(() => {
 
 describe("post-meta handler", () => {
   it("serves the homepage with content and preloaded data", async () => {
-    stubSupabase();
+    stubApi();
     const res = await get("/");
 
     expect(res.statusCode).toBe(200);
@@ -78,7 +91,7 @@ describe("post-meta handler", () => {
   });
 
   it("serves an article with its conversion blocks rendered", async () => {
-    stubSupabase();
+    stubApi();
     const res = await get("/post/tubeforge-review");
 
     expect(res.statusCode).toBe(200);
@@ -89,7 +102,7 @@ describe("post-meta handler", () => {
   });
 
   it("serves a category listing", async () => {
-    stubSupabase();
+    stubApi();
     const res = await get("/category/ebook-plr");
 
     expect(res.statusCode).toBe(200);
@@ -103,16 +116,7 @@ describe("post-meta handler", () => {
    */
   it("pages a category with real links, and 404s past the last page", async () => {
     const many = Array.from({ length: 30 }, (_, i) => ({ ...POST, id: `p${i}`, slug: `post-${i}` }));
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: RequestInfo | URL) => {
-        const url = String(input);
-        if (url.includes("/categories")) return new Response(JSON.stringify([CATEGORY]));
-        const offset = Number(url.match(/offset=(\d+)/)?.[1] ?? 0);
-        const limit = Number(url.match(/limit=(\d+)/)?.[1] ?? many.length);
-        return new Response(JSON.stringify(many.slice(offset, offset + limit)));
-      })
-    );
+    stubApi({ posts: many });
 
     const first = await get("/category/ebook-plr");
     expect(first.body).toContain('href="/category/ebook-plr/page/2"');
@@ -133,15 +137,7 @@ describe("post-meta handler", () => {
 
   it("renders related posts into the article HTML", async () => {
     const other = { ...POST, id: "p2", slug: "other-review", title: "Other Review" };
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: RequestInfo | URL) => {
-        const url = String(input);
-        if (url.includes("/categories")) return new Response(JSON.stringify([CATEGORY]));
-        if (url.includes("id=neq.")) return new Response(JSON.stringify([other]));
-        return new Response(JSON.stringify([POST]));
-      })
-    );
+    stubApi({ related: [other] });
 
     const res = await get("/post/tubeforge-review");
     // The preload script sits in <head>; check the rendered body, not the JSON.
@@ -151,7 +147,7 @@ describe("post-meta handler", () => {
   });
 
   it("404s an unknown slug, and marks it noindex", async () => {
-    stubSupabase({ posts: [] });
+    stubApi({ posts: [] });
     const res = await get("/post/does-not-exist");
 
     expect(res.statusCode).toBe(404);
@@ -160,7 +156,7 @@ describe("post-meta handler", () => {
 
   // Facebook, Google Ads and every email client append their own parameters.
   it("ignores tracking parameters appended to the path", async () => {
-    stubSupabase();
+    stubApi();
     const { default: handler } = await import("../../api/post-meta.js");
     const res = fakeRes();
     await handler(
@@ -187,7 +183,7 @@ describe("post-meta handler", () => {
   });
 
   it("declares dimensions only for the image whose size is known", async () => {
-    stubSupabase();
+    stubApi();
 
     const home = await get("/");
     expect(home.body).toContain('property="og:image:width"');
@@ -213,5 +209,14 @@ describe("post-meta handler", () => {
 
     expect(res.statusCode).toBe(503);
     expect(res.body).toContain("network down");
+  });
+
+  it("answers 503 when the data API itself fails", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("{}", { status: 500 }))
+    );
+
+    expect((await get("/post/tubeforge-review")).statusCode).toBe(503);
   });
 });

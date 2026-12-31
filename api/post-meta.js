@@ -1,6 +1,6 @@
 import { indexHtml } from './index-html.js'
 import { tokenize } from './_shortcodes.js'
-import { sb } from './_supabase.js'
+import { getData } from './_data.js'
 import { pickNeighbours, RELATED_COUNT } from './_related.js'
 import {
   esc,
@@ -15,8 +15,6 @@ import {
 const POSTS_PER_CATEGORY = 6
 /** Must match PAGE_SIZE in src/pages/CategoryPage.tsx. */
 const CATEGORY_PAGE_SIZE = 12
-
-const listSelect = 'id,title,slug,excerpt,cover_image,created_at'
 
 const BASE_URL = 'https://aipippip.net'
 const SITE_NAME = 'AIPipPip'
@@ -33,50 +31,22 @@ const PUBLISHER = {
 }
 const AUTHOR = { '@type': 'Person', name: SITE_NAME, url: `${BASE_URL}/about` }
 
-const getPost = (slug) =>
-  sb(
-    `posts?slug=eq.${encodeURIComponent(slug)}&published=eq.true&limit=1` +
-      `&select=id,title,content,meta_title,meta_description,excerpt,cover_image,slug,created_at,updated_at,category_id`
-  ).then((d) => d?.[0] || null)
+const getPost = (slug) => getData(`/posts/${encodeURIComponent(slug)}`)
 
-const getCategoryById = (id) =>
-  sb(`categories?id=eq.${encodeURIComponent(id)}&select=name,slug,icon&limit=1`).then(
-    (d) => d?.[0] || null
-  )
+const getCategoryBySlug = (slug) => getData(`/categories/${encodeURIComponent(slug)}`)
 
-const getCategoryBySlug = (slug) =>
-  sb(`categories?slug=eq.${encodeURIComponent(slug)}&select=id,name,slug,description&limit=1`).then(
-    (d) => d?.[0] || null
-  )
+const getCategories = () => getData('/categories').then((d) => d || [])
 
-const getCategories = () =>
-  sb('categories?select=id,name,slug,icon,description,sort_order&order=sort_order').then(
-    (d) => d || []
-  )
-
+/** → { posts, total } */
 const getCategoryPosts = (categoryId, limit, offset = 0) =>
-  sb(
-    `posts?published=eq.true&category_id=eq.${encodeURIComponent(categoryId)}` +
-      `&select=${listSelect}&order=created_at.desc&limit=${limit}&offset=${offset}`
-  ).then((d) => d || [])
-
-const countCategoryPosts = (categoryId) =>
-  sb(`posts?published=eq.true&category_id=eq.${encodeURIComponent(categoryId)}&select=id`).then(
-    (d) => (d || []).length
-  )
+  getData(`/posts?category_id=${encodeURIComponent(categoryId)}&limit=${limit}&offset=${offset}`)
 
 /** The post's neighbours by date in its category. See api/_related.js. */
 async function getRelated(post) {
-  if (!post.category_id) return []
-  const base =
-    `posts?published=eq.true&category_id=eq.${encodeURIComponent(post.category_id)}` +
-    `&id=neq.${encodeURIComponent(post.id)}&select=${listSelect}&limit=${RELATED_COUNT}`
-  const at = encodeURIComponent(post.created_at)
-  const [newer, older] = await Promise.all([
-    sb(`${base}&created_at=gt.${at}&order=created_at.asc`),
-    sb(`${base}&created_at=lt.${at}&order=created_at.desc`),
-  ])
-  return pickNeighbours(newer || [], older || [])
+  const { newer, older } = await getData(
+    `/posts/${encodeURIComponent(post.id)}/related?limit=${RELATED_COUNT}`
+  )
+  return pickNeighbours(newer, older)
 }
 
 /** "$9.95" / "€19" / "29 USD" → { price, currency } */
@@ -169,10 +139,8 @@ async function resolve(urlPath) {
     const post = await getPost(decodeURIComponent(postMatch[1]))
     if (!post) return null
 
-    const [category, related] = await Promise.all([
-      post.category_id ? getCategoryById(post.category_id) : null,
-      getRelated(post),
-    ])
+    const category = post.categories
+    const related = await getRelated(post)
     const title = `${post.meta_title || post.title} — ${SITE_NAME}`
     const description = post.meta_description || post.excerpt || DEFAULT_DESC
     const image = post.cover_image || DEFAULT_IMAGE
@@ -255,7 +223,7 @@ async function resolve(urlPath) {
       // Seeds React Query so the SPA paints the article on its first render.
       // Without it React would wipe the injected HTML and flash a skeleton
       // while it re-fetched a post we have already loaded here.
-      preload: { post: { ...post, categories: category }, related },
+      preload: { post, related },
     }
   }
 
@@ -274,10 +242,11 @@ async function resolve(urlPath) {
     // /page/1 duplicates the bare URL; send it there rather than serve it twice.
     if (catMatch[2] && page <= 1) return { redirect: `/category/${cat.slug}` }
 
-    const [posts, total] = await Promise.all([
-      getCategoryPosts(cat.id, CATEGORY_PAGE_SIZE, (page - 1) * CATEGORY_PAGE_SIZE),
-      countCategoryPosts(cat.id),
-    ])
+    const { posts, total } = await getCategoryPosts(
+      cat.id,
+      CATEGORY_PAGE_SIZE,
+      (page - 1) * CATEGORY_PAGE_SIZE
+    )
     const totalPages = Math.max(1, Math.ceil(total / CATEGORY_PAGE_SIZE))
     if (page > totalPages) return null
 
@@ -332,7 +301,7 @@ async function resolve(urlPath) {
     const sections = await Promise.all(
       categories.map(async (cat) => ({
         ...cat,
-        posts: await getCategoryPosts(cat.id, POSTS_PER_CATEGORY),
+        posts: (await getCategoryPosts(cat.id, POSTS_PER_CATEGORY)).posts,
       }))
     )
 

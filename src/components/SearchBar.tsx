@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Search } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { api, query as toQuery } from "@/lib/api";
 import { Input } from "@/components/ui/input";
 
 interface SearchResult {
@@ -16,21 +16,20 @@ const SearchBar = () => {
   const [results, setResults] = useState<SearchResult[]>([]);
   const [open, setOpen] = useState(false);
   const navigate = useNavigate();
+  const latest = useRef("");
 
   const handleSearch = async (value: string) => {
     setQuery(value);
+    latest.current = value;
     if (value.trim().length < 2) {
       setResults([]);
       setOpen(false);
       return;
     }
-    const { data } = await supabase
-      .from("posts")
-      .select("id, title, slug, excerpt")
-      .eq("published", true)
-      .ilike("title", `%${value}%`)
-      .limit(8);
-    setResults(data ?? []);
+    const found = await api<SearchResult[]>(`/search?${toQuery({ q: value })}`).catch(() => []);
+    // A slow answer to an earlier keystroke must not replace a newer one.
+    if (latest.current !== value) return;
+    setResults(found);
     setOpen(true);
   };
 

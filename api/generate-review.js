@@ -1,7 +1,7 @@
 import { fetchSalesPage, isTrackerUrl } from './_research.js'
 import { buildMessages, buildRoundupMessages, MIN_WORDS } from './_prompt.js'
 import { buildCandidates, formatCandidates } from './_roundup.js'
-import { sb, SUPABASE_URL, SUPABASE_ANON } from './_supabase.js'
+import { getData, API_URL } from './_data.js'
 
 export const config = { runtime: 'edge' }
 
@@ -31,25 +31,11 @@ async function requireAdmin(request) {
   const token = auth.startsWith('Bearer ') ? auth.slice(7) : ''
   if (!token) return { ok: false, status: 401, error: 'Sign in first.' }
 
-  const userRes = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
-    headers: { apikey: SUPABASE_ANON, authorization: `Bearer ${token}` },
-  })
-  if (!userRes.ok) return { ok: false, status: 401, error: 'Session expired — sign in again.' }
+  const res = await fetch(`${API_URL}/auth/me`, { headers: { authorization: `Bearer ${token}` } })
+  if (!res.ok) return { ok: false, status: 401, error: 'Session expired — sign in again.' }
 
-  const user = await userRes.json()
-  if (!user?.id) return { ok: false, status: 401, error: 'Session expired — sign in again.' }
-
-  const roleRes = await fetch(`${SUPABASE_URL}/rest/v1/rpc/has_role`, {
-    method: 'POST',
-    headers: {
-      apikey: SUPABASE_ANON,
-      authorization: `Bearer ${token}`,
-      'content-type': 'application/json',
-    },
-    body: JSON.stringify({ _user_id: user.id, _role: 'admin' }),
-  })
-  const isAdmin = roleRes.ok && (await roleRes.json()) === true
-  if (!isAdmin) return { ok: false, status: 403, error: 'Admins only.' }
+  const user = await res.json()
+  if (user?.role !== 'admin') return { ok: false, status: 403, error: 'Admins only.' }
 
   return { ok: true, user }
 }
@@ -231,9 +217,8 @@ async function handleRoundup(body, apiKey) {
   if (!categoryId) return json({ error: 'Pick a category to round up.' }, 400)
 
   // Over-fetch: reviews without an outbound link cannot fill a slot.
-  const posts = await sb(
-    `posts?published=eq.true&category_id=eq.${encodeURIComponent(categoryId)}` +
-      `&select=title,slug,excerpt,content,view_count&order=view_count.desc&limit=${count * 3}`
+  const posts = await getData(
+    `/roundup?category_id=${encodeURIComponent(categoryId)}&limit=${count * 3}`
   )
 
   const candidates = buildCandidates(posts || [], count)

@@ -14,18 +14,15 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 const ADMIN_TOKEN = "Bearer valid-token";
 
-/** Stands in for Supabase auth, PostgREST and DeepSeek. */
-function stubFetch(overrides: { posts?: unknown[]; deepseekStatus?: number } = {}) {
+/** Stands in for the data API and DeepSeek. */
+function stubFetch(overrides: { posts?: unknown[]; deepseekStatus?: number; role?: string } = {}) {
   return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
 
-    if (url.includes("/auth/v1/user")) {
-      return new Response(JSON.stringify({ id: "user-1" }), { status: 200 });
+    if (url.endsWith("/auth/me")) {
+      return new Response(JSON.stringify({ id: "user-1", role: overrides.role ?? "admin" }), { status: 200 });
     }
-    if (url.includes("/rpc/has_role")) {
-      return new Response("true", { status: 200 });
-    }
-    if (url.includes("/rest/v1/posts")) {
+    if (url.includes("/roundup?")) {
       return new Response(JSON.stringify(overrides.posts ?? []), { status: 200 });
     }
     if (url.includes("api.deepseek.com")) {
@@ -130,6 +127,12 @@ describe("generate-review handler", () => {
 
     expect(res.status).toBe(401);
     expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("rejects a signed-in user who is not an admin", async () => {
+    vi.stubGlobal("fetch", stubFetch({ role: "user" }));
+
+    expect((await callHandler({ mode: "roundup", categoryId: "cat-1" })).status).toBe(403);
   });
 
   it("surfaces DeepSeek's own error wording", async () => {

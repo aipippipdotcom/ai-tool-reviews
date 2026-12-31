@@ -1,6 +1,6 @@
 import { useParams, Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
+import { api, apiOrNull } from "@/lib/api";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import RelatedPosts from "@/components/RelatedPosts";
@@ -29,7 +29,7 @@ const PUBLISHER = {
  * api/post-meta.js already fetched this post to build the page's meta tags and
  * server HTML, and hands it over on window.__PRELOAD__. Using it as initialData
  * means the first React render paints the full article instead of wiping the
- * injected HTML and flashing a skeleton — and saves a Supabase round-trip.
+ * injected HTML and flashing a skeleton — and saves an API round-trip.
  */
 function preloadedPost(slug?: string) {
   const post = window.__PRELOAD__?.post as { slug?: string } | undefined;
@@ -44,17 +44,11 @@ const PostPage = () => {
     initialData: preloadedPost(slug) as any,
     queryKey: ["post", slug],
     queryFn: async () => {
-      const { data } = await supabase
-        .from("posts")
-        .select("*, categories(name, slug, icon)")
-        .eq("slug", slug!)
-        .eq("published", true)
-        .maybeSingle();
-
-      if (data) {
-        await supabase.rpc("increment_view_count", { post_slug: slug });
-      }
-
+      const path = `/posts/${encodeURIComponent(slug!)}`;
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const data = await apiOrNull<any>(path);
+      // Not awaited: the reader should not wait for a counter.
+      if (data) api(`${path}/view`, { method: "POST" }).catch(() => {});
       return data;
     },
     enabled: !!slug,
@@ -280,7 +274,6 @@ const PostPage = () => {
             {category && (
               <RelatedPosts
                 currentPostId={post.id}
-                currentCreatedAt={post.created_at}
                 categoryId={post.category_id}
                 categoryName={category.name}
                 categorySlug={category.slug}

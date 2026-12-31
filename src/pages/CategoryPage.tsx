@@ -1,7 +1,7 @@
 import { Link, useParams } from "react-router-dom";
 import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
+import { api, apiOrNull, query, type ListPost } from "@/lib/api";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import PostCard from "@/components/PostCard";
@@ -10,14 +10,6 @@ import CategoryIcon from "@/components/CategoryIcon";
 import { categoryLabel } from "@/lib/format";
 
 type CategoryRow = { id: string; name: string; slug: string; icon: string | null; description: string | null };
-type ListPost = {
-  id: string;
-  title: string;
-  slug: string;
-  excerpt: string | null;
-  cover_image: string | null;
-  created_at: string;
-};
 
 /** Two full rows at the widest breakpoint, so the first screen is covered. */
 const PAGE_SIZE = 12;
@@ -86,14 +78,7 @@ const CategoryPage = () => {
   const { data: category } = useQuery({
     queryKey: ["category", slug],
     initialData: preloaded(slug)?.category as CategoryRow | undefined,
-    queryFn: async () => {
-      const { data } = await supabase
-        .from("categories")
-        .select("id, name, slug, icon, description")
-        .eq("slug", slug!)
-        .single();
-      return data;
-    },
+    queryFn: () => apiOrNull<CategoryRow>(`/categories/${encodeURIComponent(slug!)}`),
     enabled: !!slug,
   });
 
@@ -103,17 +88,10 @@ const CategoryPage = () => {
     initialData: seedPage
       ? { posts: seedPage.categoryPosts as ListPost[], total: seedPage.categoryTotal ?? 0 }
       : undefined,
-    queryFn: async () => {
-      const from = (page - 1) * PAGE_SIZE;
-      const { data, count } = await supabase
-        .from("posts")
-        .select("id, title, slug, excerpt, cover_image, created_at", { count: "exact" })
-        .eq("category_id", category!.id)
-        .eq("published", true)
-        .order("created_at", { ascending: false })
-        .range(from, from + PAGE_SIZE - 1);
-      return { posts: (data ?? []) as ListPost[], total: count ?? 0 };
-    },
+    queryFn: () =>
+      api<{ posts: ListPost[]; total: number }>(
+        `/posts?${query({ category_id: category!.id, limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE })}`
+      ),
     enabled: !!category?.id,
     placeholderData: (previous) => previous,
   });

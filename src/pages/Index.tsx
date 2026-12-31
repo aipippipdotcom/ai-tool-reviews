@@ -1,5 +1,5 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
+import { api, query, type ListPost } from "@/lib/api";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import HeroSection from "@/components/HeroSection";
@@ -18,13 +18,7 @@ const Index = () => {
   const { data: categories } = useQuery({
     queryKey: ["categories"],
     initialData: preloaded()?.categories as any[] | undefined,
-    queryFn: async () => {
-      const { data } = await supabase
-        .from("categories")
-        .select("id, name, slug, icon, description, sort_order")
-        .order("sort_order");
-      return (data ?? []) as any[];
-    },
+    queryFn: () => api<any[]>("/categories"),
   });
 
   /**
@@ -32,7 +26,7 @@ const Index = () => {
    * whole site.
    *
    * The page shows six posts per category but used to download every published
-   * post and discard the rest client-side: 177KB of Supabase egress on every
+   * post and discard the rest client-side: 177KB of egress on every
    * visit to render 26KB of content. The queries run in parallel, so this costs
    * no extra wall-clock.
    */
@@ -40,16 +34,12 @@ const Index = () => {
     queries: (categories ?? []).map((cat: any) => ({
       queryKey: ["home-category-posts", cat.id, POSTS_PER_CATEGORY],
       initialData: preloaded()?.homePosts?.[cat.id] as any[] | undefined,
-      queryFn: async () => {
-        const { data } = await supabase
-          .from("posts")
-          .select("id, title, slug, excerpt, cover_image, created_at")
-          .eq("published", true)
-          .eq("category_id", cat.id)
-          .order("created_at", { ascending: false })
-          .limit(POSTS_PER_CATEGORY);
-        return data ?? [];
-      },
+      queryFn: async () =>
+        (
+          await api<{ posts: ListPost[] }>(
+            `/posts?${query({ category_id: cat.id, limit: POSTS_PER_CATEGORY })}`
+          )
+        ).posts as any[],
     })),
   });
 

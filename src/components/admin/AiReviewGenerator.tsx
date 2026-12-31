@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { supabase } from "@/integrations/supabase/client";
+import { getToken } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -71,8 +71,7 @@ const AiReviewGenerator = ({ categories, onApply }: AiReviewGeneratorProps) => {
       return;
     }
 
-    const { data } = await supabase.auth.getSession();
-    const token = data.session?.access_token;
+    const token = getToken();
     if (!token) {
       toast.error("Your session expired. Sign in again.");
       return;

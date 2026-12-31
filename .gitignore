@@ -35,3 +35,8 @@ venv/
 
 # Helper file generated for filling in [verdict] shortcodes
 verdict-shortcodes.txt
+
+# Supabase export: contains subscriber emails
+backup/
+.wrangler/
+.dev.vars

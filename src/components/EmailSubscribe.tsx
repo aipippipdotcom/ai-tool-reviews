@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { supabase } from "@/integrations/supabase/client";
+import { api, ApiError } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
@@ -14,19 +14,16 @@ const EmailSubscribe = () => {
     if (!email.trim()) return;
 
     setLoading(true);
-    const { error } = await supabase
-      .from("email_subscribers")
-      .insert({ email: email.trim() });
-
-    if (error) {
-      if (error.code === "23505") {
+    try {
+      await api("/subscribe", { method: "POST", body: { email: email.trim() } });
+      toast.success("You're in! Thanks for subscribing.");
+      setEmail("");
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
         toast.info("This email is already subscribed!");
       } else {
         toast.error("Something went wrong. Please try again.");
       }
-    } else {
-      toast.success("You're in! Thanks for subscribing.");
-      setEmail("");
     }
     setLoading(false);
   };

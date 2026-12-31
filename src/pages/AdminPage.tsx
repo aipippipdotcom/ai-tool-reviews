@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useAuth } from "@/hooks/useAuth";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
+import { api } from "@/lib/api";
 import Header from "@/components/Header";
 import RichTextEditor from "@/components/RichTextEditor";
 import CoverImageUpload from "@/components/CoverImageUpload";
@@ -107,38 +107,23 @@ const AdminPage = () => {
 
   const { data: categories } = useQuery({
     queryKey: ["categories"],
-    queryFn: async () => {
-      const { data } = await supabase.from("categories").select("id, name, slug, icon, sort_order").order("sort_order");
-      return (data ?? []) as any[];
-    },
+    queryFn: () => api<any[]>("/categories"),
   });
 
   const { data: posts } = useQuery({
     queryKey: ["admin-posts"],
-    queryFn: async () => {
-      const { data } = await supabase
-        .from("posts")
-        .select("*, categories(name), view_count")
-        .order("created_at", { ascending: false });
-      return (data ?? []) as unknown as Post[];
-    },
+    queryFn: () => api<Post[]>("/admin/posts", { auth: true }),
+    enabled: isAdmin,
   });
 
   const { data: subscribers } = useQuery({
     queryKey: ["subscribers"],
-    queryFn: async () => {
-      const { data } = await supabase
-        .from("email_subscribers")
-        .select("id, email, subscribed_at, is_active")
-        .order("subscribed_at", { ascending: false });
-      return (data ?? []) as any[];
-    },
+    queryFn: () => api<any[]>("/admin/subscribers", { auth: true }),
+    enabled: isAdmin,
   });
 
   const saveMutation = useMutation({
     mutationFn: async () => {
-      // Postgres answers an empty category_id with "invalid input syntax for
-      // type uuid", which tells the author nothing about what to fix.
       if (!title.trim()) throw new Error("Give the post a title first.");
       if (!categoryId) throw new Error("Pick a category before saving.");
 
@@ -149,7 +134,6 @@ const AdminPage = () => {
         content,
         cover_image: coverImage || null,
         category_id: categoryId,
-        author_id: user!.id,
         published,
         meta_title: metaTitle || null,
         meta_description: metaDescription || null,
@@ -157,11 +141,9 @@ const AdminPage = () => {
       };
 
       if (editingPost) {
-        const { error } = await supabase.from("posts").update(postData).eq("id", editingPost);
-        if (error) throw error;
+        await api(`/admin/posts/${editingPost}`, { method: "PUT", body: postData, auth: true });
       } else {
-        const { error } = await supabase.from("posts").insert(postData);
-        if (error) throw error;
+        await api("/admin/posts", { method: "POST", body: postData, auth: true });
       }
     },
     onSuccess: () => {
@@ -183,8 +165,7 @@ const AdminPage = () => {
         await deleteImageFromImageKit(post.cover_image);
       }
       // Xóa post trong DB
-      const { error } = await supabase.from("posts").delete().eq("id", post.id);
-      if (error) throw error;
+      await api(`/admin/posts/${post.id}`, { method: "DELETE", auth: true });
     },
     onSuccess: () => {
       toast.success("Post deleted!");

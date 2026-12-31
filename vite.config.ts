@@ -38,8 +38,6 @@ export default defineConfig(({ mode }) => ({
         manualChunks: {
           // React core
           'vendor-react': ['react', 'react-dom', 'react-router-dom'],
-          // Supabase
-          'vendor-supabase': ['@supabase/supabase-js'],
           // TanStack Query
           'vendor-query': ['@tanstack/react-query'],
           // Tiptap editor (chỉ load ở AdminPage)

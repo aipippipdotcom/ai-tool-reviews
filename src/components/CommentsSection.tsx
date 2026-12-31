@@ -1,12 +1,14 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
+import { api, query } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
 import { format } from "date-fns";
 import { MessageSquare, Send } from "lucide-react";
+
+type Comment = { id: string; author_name: string; content: string; created_at: string };
 
 interface CommentsSectionProps {
   postId: string;
@@ -19,14 +21,7 @@ const CommentsSection = ({ postId }: CommentsSectionProps) => {
 
   const { data: comments } = useQuery({
     queryKey: ["comments", postId],
-    queryFn: async () => {
-      const { data } = await supabase
-        .from("comments")
-        .select("*")
-        .eq("post_id", postId)
-        .order("created_at", { ascending: false });
-      return data ?? [];
-    },
+    queryFn: () => api<Comment[]>(`/comments?${query({ post_id: postId })}`),
   });
 
   const mutation = useMutation({
@@ -37,12 +32,10 @@ const CommentsSection = ({ postId }: CommentsSectionProps) => {
       if (trimmedName.length > 100) throw new Error("Name must be under 100 characters");
       if (trimmedContent.length > 2000) throw new Error("Content must be under 2000 characters");
 
-      const { error } = await supabase.from("comments").insert({
-        post_id: postId,
-        author_name: trimmedName,
-        content: trimmedContent,
+      await api("/comments", {
+        method: "POST",
+        body: { post_id: postId, author_name: trimmedName, content: trimmedContent },
       });
-      if (error) throw error;
     },
     onSuccess: () => {
       toast.success("Comment posted!");

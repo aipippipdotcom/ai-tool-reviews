@@ -1,9 +1,7 @@
+import { getData } from './_data.js'
+
 export const config = { runtime: 'edge' }
 
-const SUPABASE_URL = process.env.SUPABASE_URL || 'https://jcgcyrqsaodwaoryxcwy.supabase.co'
-const SUPABASE_KEY =
-  process.env.SUPABASE_ANON_KEY ||
-  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpjZ2N5cnFzYW9kd2Fvcnl4Y3d5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzI5NjIzMjEsImV4cCI6MjA4ODUzODMyMX0.eyL_WB5GR3g-sjj9PVkVN_r18j8p8QVSpjDJVMOUPJY'
 const BASE_URL = 'https://aipippip.net'
 /** Must match CATEGORY_PAGE_SIZE in api/post-meta.js. */
 const CATEGORY_PAGE_SIZE = 12
@@ -20,18 +18,7 @@ function url({ loc, lastmod, changefreq, priority }) {
 }
 
 export default async function handler() {
-  const [postsRes, catsRes] = await Promise.all([
-    fetch(
-      `${SUPABASE_URL}/rest/v1/posts?select=slug,updated_at,category_id&published=eq.true&order=updated_at.desc`,
-      { headers: { apikey: SUPABASE_KEY } }
-    ),
-    fetch(`${SUPABASE_URL}/rest/v1/categories?select=id,slug`, {
-      headers: { apikey: SUPABASE_KEY },
-    }),
-  ])
-
-  const posts = (await postsRes.json()) || []
-  const categories = (await catsRes.json()) || []
+  const [posts, categories] = await Promise.all([getData('/sitemap'), getData('/categories')])
 
   // Newest post date doubles as lastmod for the pages that list posts, so
   // Google re-crawls the hubs when anything under them changes.
