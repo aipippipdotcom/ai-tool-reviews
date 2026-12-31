@@ -1,4 +1,4 @@
-// Data API for aipippip.net: D1 for rows, R2 for images. Replaces Supabase.
+// Data API for aipippip.net: D1 for rows, R2 for images.
 //
 // D1 has no row-level security, so this file is the whole access policy:
 // public routes only ever return published posts, and everything under /admin
@@ -6,7 +6,6 @@
 
 const LIST = 'id, title, slug, excerpt, cover_image, created_at'
 const SESSION_DAYS = 30
-const PBKDF2_ITERATIONS = 100_000 // the most the Workers runtime allows
 const EMAIL = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/
 
 const CORS = {
@@ -61,27 +60,11 @@ async function derive(password, salt, iterations) {
   return crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations }, key, 256)
 }
 
-async function hashPassword(password) {
-  const salt = crypto.getRandomValues(new Uint8Array(16))
-  return `${PBKDF2_ITERATIONS}:${hex(salt)}:${hex(await derive(password, salt, PBKDF2_ITERATIONS))}`
-}
-
+/** `stored` is "iterations:salt:hash" in hex. Workers allow at most 100,000 iterations. */
 async function verifyPassword(password, stored) {
   const [iterations, salt, hash] = stored.split(':')
   const actual = new Uint8Array(await derive(password, unhex(salt), Number(iterations)))
   return crypto.subtle.timingSafeEqual(actual, unhex(hash))
-}
-
-/** Supabase's own hash is not readable over its API, so ask it to check once. */
-async function verifyWithSupabase(env, user, password) {
-  if (!env.LEGACY_SUPABASE_URL || !env.LEGACY_SUPABASE_ANON_KEY) return false
-  const res = await fetch(`${env.LEGACY_SUPABASE_URL}/auth/v1/token?grant_type=password`, {
-    method: 'POST',
-    headers: { apikey: env.LEGACY_SUPABASE_ANON_KEY, 'content-type': 'application/json' },
-    body: JSON.stringify({ email: user.email, password }),
-  })
-  if (!res.ok) return false
-  return (await res.json())?.user?.id === user.id
 }
 
 async function login(request, env) {
@@ -94,19 +77,8 @@ async function login(request, env) {
   const user = await env.DB.prepare('SELECT id, email, role, password_hash FROM users WHERE email = ?')
     .bind(email.trim())
     .first()
-  if (!user) throw new HttpError(401, 'Invalid login credentials')
-
-  if (user.password_hash) {
-    if (!(await verifyPassword(password, user.password_hash))) {
-      throw new HttpError(401, 'Invalid login credentials')
-    }
-  } else {
-    if (!(await verifyWithSupabase(env, user, password))) {
-      throw new HttpError(401, 'Invalid login credentials')
-    }
-    await env.DB.prepare('UPDATE users SET password_hash = ? WHERE id = ?')
-      .bind(await hashPassword(password), user.id)
-      .run()
+  if (!user?.password_hash || !(await verifyPassword(password, user.password_hash))) {
+    throw new HttpError(401, 'Invalid login credentials')
   }
 
   const token = hex(crypto.getRandomValues(new Uint8Array(32)))

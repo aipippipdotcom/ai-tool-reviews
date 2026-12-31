@@ -4,12 +4,6 @@
   "main": "src/index.js",
   "compatibility_date": "2026-04-01",
   "observability": { "enabled": true },
-  "vars": {
-    // Used once: the first admin login is checked against Supabase and the
-    // password is then stored (hashed) in D1. Remove both after that login.
-    "LEGACY_SUPABASE_URL": "https://jcgcyrqsaodwaoryxcwy.supabase.co",
-    "LEGACY_SUPABASE_ANON_KEY": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpjZ2N5cnFzYW9kd2Fvcnl4Y3d5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzI5NjIzMjEsImV4cCI6MjA4ODUzODMyMX0.eyL_WB5GR3g-sjj9PVkVN_r18j8p8QVSpjDJVMOUPJY"
-  },
   "d1_databases": [
     {
       "binding": "DB",
